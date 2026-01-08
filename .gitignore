@@ -1,0 +1,36 @@
+# Environment & Secrets
+.env
+*.env.local
+
+# Session & Database files (contain auth tokens)
+telegram.session
+*.session
+tele_what.db
+*.db
+
+# Temporary files
+tmp/
+*.tmp
+
+# Build artifacts
+*.exe
+bin/ffmpeg.exe
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Go
+vendor/
+
+# Logs
+*.log
+
+# Config with sensitive data
+config.json

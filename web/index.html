@@ -1,0 +1,1559 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>TeleWhat Bridge | Dashboard</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <link
+        href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Outfit:wght@400;600&display=swap"
+        rel="stylesheet">
+    <style>
+        :root {
+            /* Dark Theme (Default) */
+            --bg-color: #0f172a;
+            --glass-bg: rgba(30, 41, 59, 0.7);
+            --glass-border: rgba(255, 255, 255, 0.1);
+            --accent: #38bdf8;
+            --text-main: #e2e8f0;
+            --text-dim: #94a3b8;
+            --success: #4ade80;
+            --error: #f87171;
+            --font-mono: 'JetBrains Mono', 'Fira Code', monospace;
+            --card-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);
+        }
+
+        [data-theme="light"] {
+            /* Light Theme */
+            --bg-color: #f8fafc;
+            /* Slate 50 */
+            --glass-bg: rgba(255, 255, 255, 0.7);
+            --glass-border: rgba(0, 0, 0, 0.1);
+            --accent: #0284c7;
+            /* Sky 600 */
+            --text-main: #0f172a;
+            /* Slate 900 */
+            --text-dim: #64748b;
+            /* Slate 500 */
+            --success: #16a34a;
+            /* Green 600 */
+            --error: #dc2626;
+            /* Red 600 */
+            --card-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.05);
+        }
+
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            transition: background-color 0.3s, color 0.3s, border-color 0.3s;
+        }
+
+        body {
+            background-color: var(--bg-color);
+            background-image:
+                radial-gradient(circle at 10% 20%, rgba(56, 189, 248, 0.1) 0%, transparent 20%),
+                radial-gradient(circle at 90% 80%, rgba(168, 85, 247, 0.1) 0%, transparent 20%);
+            color: var(--text-main);
+            font-family: 'Inter', system-ui, sans-serif;
+            height: 100vh;
+            display: flex;
+            flex-direction: column;
+            padding: 2rem;
+            overflow: hidden;
+        }
+
+        header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 2rem;
+        }
+
+        h1 {
+            font-weight: 700;
+            letter-spacing: -0.05rem;
+            background: linear-gradient(to right, var(--accent), #a855f7);
+            -webkit-background-clip: text;
+            background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+
+        .status-container {
+            display: flex;
+            gap: 1rem;
+        }
+
+        .status-badge {
+            background: var(--glass-bg);
+            border: 1px solid var(--glass-border);
+            padding: 0.5rem 1rem;
+            border-radius: 999px;
+            font-size: 0.875rem;
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+            backdrop-filter: blur(8px);
+        }
+
+        .dot {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background-color: var(--text-dim);
+            box-shadow: 0 0 8px currentColor;
+        }
+
+        .dot.active {
+            background-color: var(--success);
+            color: var(--success);
+        }
+
+        .dot.error {
+            background-color: var(--error);
+            color: var(--error);
+        }
+
+        .dashboard-grid {
+            display: grid;
+            grid-template-columns: 250px 1fr;
+            gap: 1.5rem;
+            flex: 1;
+            min-height: 0;
+            /* fix for scrolling */
+        }
+
+        .card {
+            background: var(--glass-bg);
+            border: 1px solid var(--glass-border);
+            border-radius: 1rem;
+            padding: 1.5rem;
+            backdrop-filter: blur(12px);
+            display: flex;
+            flex-direction: column;
+        }
+
+        .stats-col {
+            display: flex;
+            flex-direction: column;
+            gap: 1rem;
+        }
+
+        .stat-item {
+            display: flex;
+            flex-direction: column;
+        }
+
+        .stat-label {
+            color: var(--text-dim);
+            font-size: 0.8rem;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+        }
+
+        .stat-value {
+            font-size: 2rem;
+            font-weight: 600;
+            font-variant-numeric: tabular-nums;
+        }
+
+        .bento-grid {
+            display: grid;
+            grid-template-columns: 320px 1fr;
+            grid-template-rows: auto 1fr;
+            gap: 1.5rem;
+            flex: 1;
+            min-height: 0;
+            padding-bottom: 2rem;
+        }
+
+        .card {
+            background: var(--glass-bg);
+            border: 1px solid var(--glass-border);
+            border-radius: 1.25rem;
+            padding: 1.5rem;
+            backdrop-filter: blur(16px);
+            display: flex;
+            flex-direction: column;
+            transition: transform 0.2s, border-color 0.2s;
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06);
+        }
+
+        .card:hover {
+            border-color: rgba(255, 255, 255, 0.2);
+            box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1);
+        }
+
+        .area-stats {
+            grid-column: 1 / 2;
+            grid-row: 1 / 2;
+        }
+
+        @media (max-width: 768px) {
+            .bento-grid {
+                grid-template-columns: 1fr;
+                grid-template-rows: auto;
+                height: auto;
+                overflow-y: auto;
+            }
+
+            .area-stats {
+                grid-column: 1;
+                grid-row: 1;
+            }
+
+            .area-health {
+                grid-column: 1;
+                grid-row: 2;
+            }
+
+            .area-config {
+                grid-column: 1;
+                grid-row: 3;
+                max-height: 400px;
+            }
+
+            .area-logs {
+                grid-column: 1;
+                grid-row: 4;
+                min-height: 500px;
+                /* Ensure space for logs on mobile */
+            }
+        }
+
+        @media (min-width: 769px) {
+            .area-stats {
+                grid-column: 1 / 2;
+                grid-row: 1 / 2;
+            }
+
+            .area-health {
+                grid-column: 1 / 2;
+                grid-row: 2 / 3;
+            }
+
+            .area-config {
+                grid-column: 1 / 2;
+                grid-row: 3 / 4;
+                overflow-y: auto;
+            }
+
+            .area-logs {
+                grid-column: 2 / 3;
+                grid-row: 1 / 4;
+                overflow: hidden;
+            }
+        }
+
+        .area-health {
+            grid-column: 1 / 2;
+            grid-row: 2 / 3;
+        }
+
+        .area-config {
+            grid-column: 1 / 2;
+            grid-row: 3 / 4;
+            overflow-y: auto;
+        }
+
+        .area-logs {
+            grid-column: 2 / 3;
+            grid-row: 1 / 3;
+            overflow: hidden;
+        }
+
+        .gauge-bar {
+            height: 6px;
+            background: rgba(255, 255, 255, 0.1);
+            border-radius: 3px;
+            overflow: hidden;
+            margin-top: 0.5rem;
+        }
+
+        .gauge-fill {
+            height: 100%;
+            background: var(--success);
+            transition: width 0.5s ease;
+        }
+
+        .stats-col {
+            display: contents;
+        }
+
+        .console-col {
+            display: contents;
+        }
+
+        .console-header {
+            display: flex;
+            justify-content: space-between;
+            margin-bottom: 1rem;
+            font-size: 0.9rem;
+            color: var(--text-dim);
+            border-bottom: 1px solid var(--glass-border);
+            padding-bottom: 0.5rem;
+        }
+
+        .console-logs {
+            flex: 1;
+            overflow-y: auto;
+            font-family: var(--font-mono);
+            font-size: 0.9rem;
+            line-height: 1.5;
+            display: flex;
+            flex-direction: column;
+            gap: 0.25rem;
+            /* Scrollbar styling */
+            scrollbar-width: thin;
+            scrollbar-color: var(--glass-border) transparent;
+        }
+
+        .log-entry {
+            display: flex;
+            gap: 1rem;
+            animation: fadeIn 0.2s ease-out;
+        }
+
+        .log-time {
+            color: var(--text-dim);
+            min-width: 80px;
+        }
+
+        .log-msg {
+            color: var(--text-main);
+            word-break: break-word;
+        }
+
+        .log-msg.highlight {
+            color: var(--accent);
+        }
+
+        /* Configuration styles */
+        .config-item {
+            display: flex;
+            flex-direction: column;
+            gap: 0.5rem;
+            margin-bottom: 1.5rem;
+        }
+
+        .config-input {
+            background: rgba(255, 255, 255, 0.05);
+            border: 1px solid var(--glass-border);
+            padding: 0.75rem;
+            border-radius: 0.5rem;
+            color: white;
+            font-size: 0.9rem;
+            outline: none;
+        }
+
+        .config-input:focus {
+            border-color: var(--accent);
+        }
+
+        .toggle-container {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .switch {
+            position: relative;
+            display: inline-block;
+            width: 44px;
+            height: 24px;
+        }
+
+        .switch input {
+            opacity: 0;
+            width: 0;
+            height: 0;
+        }
+
+        .slider {
+            position: absolute;
+            cursor: pointer;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background-color: var(--glass-border);
+            transition: .4s;
+            border-radius: 24px;
+        }
+
+        .slider:before {
+            position: absolute;
+            content: "";
+            height: 18px;
+            width: 18px;
+            left: 3px;
+            bottom: 3px;
+            background-color: white;
+            transition: .4s;
+            border-radius: 50%;
+        }
+
+        input:checked+.slider {
+            background-color: var(--success);
+        }
+
+        input:checked+.slider:before {
+            transform: translateX(20px);
+        }
+
+        @keyframes fadeIn {
+            from {
+                opacity: 0;
+                transform: translateY(5px);
+            }
+
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+
+        .fwd-table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 0.85rem;
+        }
+
+        .fwd-table th {
+            text-align: left;
+            color: var(--text-dim);
+            padding: 0.5rem;
+            border-bottom: 1px solid var(--glass-border);
+            text-transform: uppercase;
+            font-size: 0.7rem;
+        }
+
+        .fwd-table td {
+            padding: 0.75rem 0.5rem;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.02);
+        }
+
+        .media-icon {
+            width: 20px;
+            height: 20px;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            border-radius: 4px;
+            background: rgba(255, 255, 255, 0.1);
+            margin-right: 0.5rem;
+            font-size: 0.7rem;
+        }
+
+        .monitor-badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.5rem;
+            padding: 0.25rem 0.75rem;
+            border-radius: 999px;
+            font-size: 0.75rem;
+            font-weight: 600;
+        }
+
+        .monitor-active {
+            background: rgba(74, 222, 128, 0.1);
+            color: var(--success);
+        }
+
+        .monitor-inactive {
+            background: rgba(248, 113, 113, 0.1);
+            color: var(--error);
+        }
+
+        /* Discovery & Searchable Dropdown Styles */
+        .searchable-select {
+            position: relative;
+            width: 100%;
+        }
+
+        .search-results {
+            position: absolute;
+            top: 100%;
+            left: 0;
+            right: 0;
+            background: #1e293b;
+            border: 1px solid var(--accent);
+            border-radius: 0.5rem;
+            max-height: 200px;
+            overflow-y: auto;
+            z-index: 100;
+            display: none;
+            box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.5);
+        }
+
+        .search-item {
+            padding: 0.5rem 0.75rem;
+            cursor: pointer;
+            font-size: 0.8rem;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+            display: flex;
+            justify-content: space-between;
+        }
+
+        .search-item:hover {
+            background: rgba(56, 189, 248, 0.2);
+        }
+
+        .search-item small {
+            color: var(--text-dim);
+            font-size: 0.7rem;
+        }
+
+        .route-card {
+            background: rgba(255, 255, 255, 0.02);
+            border: 1px solid var(--glass-border);
+            border-radius: 0.75rem;
+            padding: 1rem;
+            margin-bottom: 1rem;
+            position: relative;
+        }
+
+        .route-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 0.75rem;
+        }
+
+        .route-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 1rem;
+        }
+
+        .route-field {
+            display: flex;
+            flex-direction: column;
+            gap: 0.25rem;
+        }
+
+        .advanced-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr 1fr;
+            gap: 0.5rem;
+            margin-top: 1rem;
+            padding-top: 1rem;
+            border-top: 1px solid rgba(255, 255, 255, 0.05);
+        }
+    </style>
+</head>
+
+<body>
+
+    <header>
+        <h1>TeleWhat Bridge</h1>
+        <div class="status-container">
+            <button onclick="toggleTheme()" id="theme-btn"
+                style="background:transparent; border:none; font-size:1.2rem; cursor:pointer; margin-right:0.5rem;">🌓</button>
+            <div class="status-badge">
+                <span class="dot" id="ws-dot"></span> WS
+            </div>
+            <div class="status-badge">
+                <span class="dot active" id="wa-dot"></span> WhatsApp
+            </div>
+            <div class="status-badge">
+                <span class="dot active" id="tg-dot"></span> Telegram
+            </div>
+        </div>
+    </header>
+
+    <!-- Unified Login Modal -->
+    </div>
+
+    <style>
+        .auth-tab {
+            cursor: pointer;
+            font-weight: 600;
+            color: var(--text-dim);
+            transition: 0.2s;
+            padding-bottom: 0.5rem;
+            position: relative;
+        }
+
+        .auth-tab.active {
+            color: var(--accent);
+        }
+
+        .auth-tab.active::after {
+            content: '';
+            position: absolute;
+            bottom: -1px;
+            left: 0;
+            right: 0;
+            height: 2px;
+            background: var(--accent);
+        }
+
+        .auth-input {
+            background: rgba(255, 255, 255, 0.05);
+            border: 1px solid var(--glass-border);
+            padding: 1.25rem;
+            border-radius: 1rem;
+            color: white;
+            font-size: 1.2rem;
+            text-align: center;
+            outline: none;
+            width: 100%;
+            transition: border-color 0.2s;
+        }
+
+        .auth-input:focus {
+            border-color: var(--accent);
+        }
+
+        .auth-btn {
+            background: var(--accent);
+            color: var(--bg-color);
+            border: none;
+            padding: 1.25rem;
+            border-radius: 1rem;
+            font-weight: 700;
+            cursor: pointer;
+            font-size: 1.1rem;
+            transition: transform 0.2s;
+            width: 100%;
+        }
+
+        .auth-btn:active {
+            transform: scale(0.98);
+        }
+
+        @keyframes slideUp {
+            from {
+                opacity: 0;
+                transform: translateY(30px);
+            }
+
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+    </style>
+
+    <div class="bento-grid">
+        <!-- Area 1: Stats -->
+        <div class="card area-stats">
+            <div class="stat-item">
+                <span class="stat-label">Messages</span>
+                <span class="stat-value" id="msg-count">0</span>
+            </div>
+            <div class="stat-item" style="margin-top: 2rem;">
+                <span class="stat-label">Uptime</span>
+                <span class="stat-value" id="uptime">00:00</span>
+            </div>
+        </div>
+
+        <!-- Area 2: Health/Safety -->
+        <div class="card area-health">
+            <h3 style="font-size: 0.8rem; color: var(--text-dim); text-transform: uppercase; margin-bottom: 1rem;">
+                Safety Monitor</h3>
+            <div class="stat-item">
+                <div style="display:flex; justify-content:space-between; align-items:center;">
+                    <span class="stat-label">Daily Limit</span>
+                    <span id="safety-daily" style="font-size:0.9rem; font-weight:600;">0/0</span>
+                </div>
+                <div class="gauge-bar">
+                    <div id="fill-daily" class="gauge-fill" style="width: 0%"></div>
+                </div>
+            </div>
+            <div class="stat-item" style="margin-top: 1rem;">
+                <div style="display:flex; justify-content:space-between; align-items:center;">
+                    <span class="stat-label">Tokens</span>
+                    <span id="safety-tokens" style="font-size:0.9rem; font-weight:600;">0/5</span>
+                </div>
+                <div class="gauge-bar">
+                    <div id="fill-tokens" class="gauge-fill" style="width: 0%"></div>
+                </div>
+            </div>
+            <div style="margin-top: 1rem; display: flex; justify-content: space-between; font-size: 0.8rem;">
+                <span id="safety-cooldown" style="font-weight: 600;"></span>
+                <span id="safety-sleep" style="font-weight: 600;"></span>
+            </div>
+        </div>
+
+        <!-- Area 3: Activity Chart -->
+        <div class="card" style="grid-column: 1 / 2; grid-row: 3 / 4;">
+            <h3 style="font-size: 0.8rem; color: var(--text-dim); text-transform: uppercase; margin-bottom: 1rem;">
+                Activity Insights</h3>
+            <div style="flex: 1; min-height: 150px; position: relative;">
+                <canvas id="activityChart"></canvas>
+            </div>
+        </div>
+
+        <!-- Area 4: Logs/Console -->
+        <div class="card area-logs">
+            <div class="console-header" style="justify-content: flex-start; gap: 2rem;">
+                <span id="tab-activity" class="auth-tab active" onclick="switchConsoleTab('activity')">Activity
+                    Logs</span>
+                <span id="tab-forwarding" class="auth-tab" onclick="switchConsoleTab('forwarding')">History</span>
+                <span id="tab-gallery" class="auth-tab" onclick="switchConsoleTab('gallery')">Gallery</span>
+                <span id="tab-config" class="auth-tab" onclick="switchConsoleTab('config')">Configuration</span>
+                <span id="tab-login" class="auth-tab" onclick="switchConsoleTab('login')">Login</span>
+                <div style="flex: 1;"></div>
+                <button onclick="retryLast()"
+                    style="margin-right: 1rem; background: rgba(56, 189, 248, 0.1); border: 1px solid var(--accent); color: var(--accent); padding: 0.2rem 0.6rem; border-radius: 4px; cursor: pointer;">↺
+                    Retry Last</button>
+            </div>
+
+            <div id="view-activity" class="console-logs">
+                <div class="console-logs" id="logs">
+                    <!-- Logs appear here -->
+                </div>
+            </div>
+
+            <div id="view-forwarding" style="display: none; flex-direction: column; flex: 1; overflow: hidden;">
+                <div
+                    style="display: flex; gap: 2rem; margin-bottom: 1.5rem; background: rgba(0,0,0,0.2); padding: 1rem; border-radius: 0.5rem;">
+                    <div>
+                        <span class="stat-label" style="display: block; margin-bottom: 0.25rem;">Monitoring</span>
+                        <div id="monitor-status" class="monitor-badge monitor-inactive">Inactive</div>
+                    </div>
+                    <div>
+                        <span class="stat-label" style="display: block; margin-bottom: 0.25rem;">Media Support</span>
+                        <div style="display: flex; gap: 0.75rem; font-size: 0.8rem;">
+                            <span title="Text Forwarding">📝 Text</span>
+                            <span title="Photo Forwarding">🖼️ Photo</span>
+                            <span title="Video Forwarding">🎬 Video</span>
+                        </div>
+                    </div>
+                </div>
+                <div style="flex: 1; overflow-y: auto;">
+                    <table class="fwd-table">
+                        <thead>
+                            <tr>
+                                <th>Type</th>
+                                <th>Time</th>
+                                <th>Snippet</th>
+                            </tr>
+                        </thead>
+                        <tbody id="fwd-history-body">
+                            <!-- Items appear here -->
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <div id="view-gallery" style="display: none; flex: 1; overflow-y: auto;">
+                <div id="gallery-grid"
+                    style="display: grid; grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); gap: 1rem; padding: 0.5rem;">
+                    <div style="color:var(--text-dim); grid-column:1/-1; text-align:center; padding:2rem;">No recent
+                        media</div>
+                </div>
+            </div>
+
+            <div id="view-config"
+                style="display: none; flex-direction: column; flex: 1; overflow-y: auto; padding: 0.5rem;">
+                <div class="config-item toggle-container">
+                    <span class="stat-label">Forwarding</span>
+                    <label class="switch">
+                        <input type="checkbox" id="cfg-enabled" onchange="updateConfig()">
+                        <span class="slider"></span>
+                    </label>
+                </div>
+
+                <div style="margin-bottom: 1rem;">
+                    <h3 style="margin-bottom: 0.5rem; font-size: 0.9rem; color: var(--accent);">Routing Rules</h3>
+                    <div id="cfg-routes-container" style="display: flex; flex-direction: column; gap: 0.5rem;">
+                        <!-- Routes will be injected here -->
+                    </div>
+                    <button onclick="addRouteUI()"
+                        style="margin-top: 0.8rem; padding: 0.4rem 0.8rem; background: rgba(56, 189, 248, 0.1); border: 1px solid var(--accent); color: var(--accent); border-radius: 4px; cursor: pointer; font-size: 0.8rem;">+
+                        Add Route</button>
+                </div>
+
+                <div
+                    style="margin-top: 1.5rem; padding-top: 1rem; border-top: 1px solid var(--glass-border); opacity: 0.8;">
+                    <h3 style="margin-bottom: 0.5rem; font-size: 0.9rem; color: var(--accent);">AI Smart Captions
+                        (Gemini)
+                    </h3>
+                    <div style="display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.8rem;">
+                        <input type="checkbox" id="cfg-ai-enabled" onchange="saveConfig()">
+                        <label for="cfg-ai-enabled" style="font-size: 0.85rem;">Enable AI Rewriting</label>
+                    </div>
+                    <div class="config-item">
+                        <span class="stat-label">Gemini API Key</span>
+                        <input type="password" id="cfg-ai-key" class="config-input" placeholder="Paste Key Here"
+                            onchange="saveConfig()">
+                    </div>
+                    <div class="config-item">
+                        <span class="stat-label">Model Router</span>
+                        <input type="text" id="cfg-ai-model" class="config-input" value="Intelligent (Fallback Enabled)"
+                            readonly style="opacity: 0.6; cursor: not-allowed;"
+                            title="Priority: Flash 3 -> Pro 2.5 -> Flash 2.5">
+                    </div>
+                </div>
+
+                <div style="margin-top: 1.5rem; padding-top: 1rem; border-top: 1px solid var(--glass-border);">
+                    <h3 style="margin-bottom: 0.5rem; font-size: 0.9rem; color: var(--accent);">Safety Governor</h3>
+                    <div
+                        style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; background: rgba(0,0,0,0.2); padding: 1rem; border-radius: 0.5rem;">
+                        <div class="config-item" style="flex-direction: column; align-items: flex-start; gap: 0.25rem;">
+                            <span class="stat-label" style="font-size: 0.7rem;">Daily Limit</span>
+                            <input type="number" id="safe-daily-limit" class="config-input" style="width: 100%;"
+                                onchange="updateSafety()">
+                        </div>
+                        <div class="config-item" style="flex-direction: column; align-items: flex-start; gap: 0.25rem;">
+                            <span class="stat-label" style="font-size: 0.7rem;">Interval (s)</span>
+                            <input type="number" id="safe-status-interval" class="config-input" style="width: 100%;"
+                                onchange="updateSafety()">
+                        </div>
+                        <div class="config-item" style="flex-direction: column; align-items: flex-start; gap: 0.25rem;">
+                            <span class="stat-label" style="font-size: 0.7rem;">DM Tokens</span>
+                            <input type="number" id="safe-dm-burst" class="config-input" style="width: 100%;"
+                                onchange="updateSafety()">
+                        </div>
+                        <div class="config-item" style="flex-direction: column; align-items: flex-start; gap: 0.25rem;">
+                            <span class="stat-label" style="font-size: 0.7rem;">Refill (s)</span>
+                            <input type="number" id="safe-dm-refill" class="config-input" style="width: 100%;"
+                                onchange="updateSafety()">
+                        </div>
+                        <div class="config-item" style="flex-direction: column; align-items: flex-start; gap: 0.25rem;">
+                            <span class="stat-label" style="font-size: 0.7rem;">Media (MB/h)</span>
+                            <input type="number" id="safe-media-limit" class="config-input" style="width: 100%;"
+                                onchange="updateSafety()">
+                        </div>
+                        <div class="config-item" style="flex-direction: column; align-items: flex-start; gap: 0.25rem;">
+                            <span class="stat-label" style="font-size: 0.7rem;">Sleep (S-E)</span>
+                            <div style="display: flex; gap: 0.25rem; width: 100%;">
+                                <input type="number" id="safe-sleep-start" class="config-input" style="width: 50%;"
+                                    min="0" max="23" onchange="updateSafety()">
+                                <input type="number" id="safe-sleep-end" class="config-input" style="width: 50%;"
+                                    min="0" max="23" onchange="updateSafety()">
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div style="border-top: 1px solid var(--glass-border); margin-top: 1.5rem; padding-top: 1rem;">
+                    <h3
+                        style="font-size: 0.8rem; color: var(--text-dim); text-transform: uppercase; margin-bottom: 0.5rem;">
+                        Manual Post</h3>
+                    <textarea id="manual-msg" class="config-input" placeholder="Type status update..." rows="3"
+                        style="resize: vertical; min-height: 60px; font-family: sans-serif;"></textarea>
+                    <button onclick="sendManualPost()" id="btn-manual-send" class="auth-btn"
+                        style="margin-top: 0.5rem; padding: 0.5rem; font-size: 0.9rem;">Send Now</button>
+                </div>
+            </div>
+
+            <div id="view-login"
+                style="display: none; flex-direction: column; flex: 1; overflow-y: auto; padding: 1.5rem; text-align: center; gap: 1.5rem;">
+                <div id="auth-tabs"
+                    style="display: flex; justify-content: center; gap: 2rem; margin-bottom: 2rem; border-bottom: 1px solid var(--glass-border); padding-bottom: 1rem;">
+                    <span id="tab-wa" class="auth-tab active" onclick="switchTab('wa')">WhatsApp</span>
+                    <span id="tab-tg" class="auth-tab" onclick="switchTab('tg')">Telegram</span>
+                </div>
+
+                <!-- WhatsApp Section -->
+                <div id="section-wa">
+                    <div id="wa-qr-view">
+                        <h2 style="font-size: 1.5rem; margin-bottom: 0.5rem;">Scan QR</h2>
+                        <div id="qr-code"
+                            style="background: white; padding: 1.5rem; border-radius: 1rem; display: inline-block; margin: 1rem 0; min-height: 320px; min-width: 320px;">
+                            <div style="color: black; padding-top: 100px;">Waiting...</div>
+                        </div>
+                        <p style="color: var(--text-dim); font-size: 0.85rem; cursor: pointer; text-decoration: underline;"
+                            onclick="toggleWAMethod('phone')">Or use Phone Number</p>
+                    </div>
+
+                    <div id="wa-phone-view"
+                        style="display: none; flex-direction: column; gap: 1rem; max-width: 400px; margin: 0 auto;">
+                        <h2 id="wa-title">Phone Pairing</h2>
+                        <input type="text" id="wa-phone" placeholder="+254769000111" class="auth-input">
+                        <button class="auth-btn" id="wa-pair-btn" onclick="requestWAPair()">Get Code</button>
+                        <div id="wa-error-msg"
+                            style="color: var(--error); font-size: 0.85rem; display: none; margin-top: 0.5rem;"></div>
+                        <div id="wa-code-display" style="display: none; flex-direction: column; gap: 1rem;">
+                            <span style="font-size: 0.8rem; color: var(--text-dim); text-transform: uppercase;">Your
+                                Pairing
+                                Code:</span>
+                            <span id="wa-pair-code"
+                                style="font-size: 3rem; font-weight: 800; color: var(--accent); letter-spacing: 0.2em;">--------</span>
+                        </div>
+                        <p style="color: var(--text-dim); font-size: 0.85rem; cursor: pointer; text-decoration: underline;"
+                            onclick="toggleWAMethod('qr')">Back to QR</p>
+                    </div>
+
+                    <button onclick="resetWASession()"
+                        style="margin-top: 2rem; color: var(--error); background: transparent; border: 1px solid var(--error); padding: 0.5rem; border-radius: 0.5rem; cursor: pointer; font-size: 0.8rem; opacity: 0.7;">Full
+                        Reset (Use if stuck)</button>
+                </div>
+
+                <!-- Telegram Section -->
+                <div id="section-tg"
+                    style="display: none; flex-direction: column; gap: 1.5rem; max-width: 400px; margin: 0 auto;">
+                    <h2 id="tg-title">Telegram Login</h2>
+                    <div id="tg-prompt-area" style="display: flex; flex-direction: column; gap: 1rem;">
+                        <p id="tg-status" style="color: var(--text-dim); font-size: 0.9rem;">Waiting for Telegram
+                            initialization...</p>
+                        <input type="text" id="tg-input" placeholder="..." class="auth-input" style="display: none;">
+                        <button class="auth-btn" id="tg-submit-btn" style="display: none;"
+                            onclick="submitTGAuth()">Submit</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+    <script>
+        const logsDiv = document.getElementById('logs');
+        const msgCountEl = document.getElementById('msg-count');
+        const wsDot = document.getElementById('ws-dot');
+
+        const waQRView = document.getElementById('wa-qr-view');
+        const waPhoneView = document.getElementById('wa-phone-view');
+        const waPairCodeArea = document.getElementById('wa-code-display');
+        const waPairCodeDisplay = document.getElementById('wa-pair-code');
+        const qrDiv = document.getElementById('qr-code');
+
+        const tgStatus = document.getElementById('tg-status');
+        const tgInput = document.getElementById('tg-input');
+        const tgBtn = document.getElementById('tg-submit-btn');
+        let currentTGPrompt = null;
+
+        let ws;
+        let msgCount = 0;
+        let seconds = 0;
+
+        function connect() {
+            ws = new WebSocket(`ws://${location.host}/ws`);
+            ws.onopen = () => {
+                wsDot.classList.add('active');
+                addLog('System', 'Connected');
+                // Request current config on connect
+                ws.send(JSON.stringify({ type: 'get_config', payload: '' }));
+            };
+            ws.onclose = () => { wsDot.classList.remove('active'); setTimeout(connect, 2000); };
+            ws.onmessage = (e) => {
+                const data = JSON.parse(e.data);
+                handleEvent(data);
+            };
+        }
+
+        function handleEvent(data) {
+            switch (data.type) {
+                case 'log': addLog(data.timestamp, data.payload); break;
+                case 'stat_msg': msgCount++; msgCountEl.innerText = msgCount; break;
+                case 'qr':
+                    switchConsoleTab('login');
+                    switchTab('wa');
+                    toggleWAMethod('qr');
+                    renderQR(data.payload);
+                    break;
+                case 'wa_pair_code':
+                    switchConsoleTab('login');
+                    switchTab('wa');
+                    renderWAPair(data.payload);
+                    break;
+                case 'wa_error':
+                    const errEl = document.getElementById('wa-error-msg');
+                    errEl.innerText = data.payload;
+                    errEl.style.display = 'block';
+                    document.getElementById('wa-pair-btn').innerText = 'Retry';
+                    document.getElementById('wa-pair-btn').disabled = false;
+                    break;
+                case 'tg_prompt':
+                    switchConsoleTab('login');
+                    showTGPrompt(data.payload);
+                    break;
+                case 'config':
+                    renderConfig(data.payload);
+                    break;
+                case 'fwd_item':
+                    addFwdHistoryItem(data.payload);
+                    const noteText = data.payload.snippet || (data.payload.type + " Attachment");
+                    sendNotification("Bridge: " + data.payload.type, noteText);
+                    break;
+                case 'fwd_history':
+                    renderFwdHistory(data.payload);
+                    break;
+                case 'safety_stats':
+                    renderGauge(data.payload);
+                    break;
+                case 'new_media':
+                    addGalleryItem(data.payload);
+                    break;
+                case 'sandbox_result':
+                    const sBox = document.getElementById('sandbox-result');
+                    if (sBox) {
+                        sBox.innerText = data.payload;
+                        sBox.style.color = "var(--accent)";
+                    }
+                    break;
+                case 'tg_dialogs':
+                    updateSearchIndex('telegram', data.payload);
+                    break;
+                case 'wa_chats':
+                    updateSearchIndex('whatsapp', data.payload);
+                    break;
+            }
+        }
+
+        let discoveryIndex = {
+            telegram: [],
+            whatsapp: []
+        };
+
+        function updateSearchIndex(platform, data) {
+            if (platform === 'telegram') {
+                discoveryIndex.telegram = data.map(d => ({ id: d.id.toString(), name: d.title, type: d.type }));
+            } else {
+                // WA data is { alias: [ { JID, Name } ] }
+                discoveryIndex.whatsapp = [];
+                for (const alias in data) {
+                    data[alias].forEach(c => {
+                        discoveryIndex.whatsapp.push({ id: c.jid, name: c.name, alias: alias });
+                    });
+                }
+            }
+            console.log("Discovery Index Updated:", platform, discoveryIndex[platform].length);
+        }
+
+        function switchConsoleTab(t) {
+            document.getElementById('tab-activity').classList.toggle('active', t === 'activity');
+            document.getElementById('tab-forwarding').classList.toggle('active', t === 'forwarding');
+            document.getElementById('tab-gallery').classList.toggle('active', t === 'gallery');
+            document.getElementById('tab-config').classList.toggle('active', t === 'config');
+            document.getElementById('tab-login').classList.toggle('active', t === 'login');
+
+            document.getElementById('view-activity').style.display = t === 'activity' ? 'flex' : 'none';
+            document.getElementById('view-forwarding').style.display = t === 'forwarding' ? 'flex' : 'none';
+            document.getElementById('view-gallery').style.display = t === 'gallery' ? 'block' : 'none';
+            document.getElementById('view-config').style.display = t === 'config' ? 'flex' : 'none';
+            document.getElementById('view-login').style.display = t === 'login' ? 'flex' : 'none';
+
+            if (t === 'forwarding') {
+                ws.send(JSON.stringify({ type: 'get_fwd_history', payload: '' }));
+            }
+            if (t === 'config') {
+                ws.send(JSON.stringify({ type: 'get_tg_dialogs', payload: '' }));
+                ws.send(JSON.stringify({ type: 'get_wa_chats', payload: '' }));
+            }
+        }
+
+        function filterSearch(platform, query, resultsId, inputId, sidId) {
+            const resultsDiv = document.getElementById(resultsId);
+            const input = document.getElementById(inputId);
+            if (!query) {
+                resultsDiv.style.display = 'none';
+                return;
+            }
+
+            const filtered = discoveryIndex[platform].filter(item =>
+                item.name.toLowerCase().includes(query.toLowerCase()) ||
+                item.id.toLowerCase().includes(query.toLowerCase())
+            );
+
+            if (filtered.length === 0) {
+                resultsDiv.style.display = 'none';
+                return;
+            }
+
+            resultsDiv.innerHTML = filtered.map(item => `
+                <div class="search-item" onclick="selectSearchItem('${resultsId}', '${inputId}', '${sidId}', '${item.id}', '${item.name.replace(/'/g, "\\'")}')">
+                    <span>${item.name}</span>
+                    <small>${item.type || item.alias || item.id}</small>
+                </div>
+            `).join('');
+            resultsDiv.style.display = 'block';
+        }
+
+        function selectSearchItem(resultsId, inputId, sidId, id, name) {
+            document.getElementById(inputId).value = name;
+            document.getElementById(sidId).value = id;
+            document.getElementById(resultsId).style.display = 'none';
+            saveConfig();
+        }
+
+        function searchHistory() {
+            const q = document.getElementById('history-search').value;
+            ws.send(JSON.stringify({ type: 'search_fwd_history', payload: q }));
+        }
+
+        function testAISandbox() {
+            const inst = document.getElementById('sandbox-instruction').value;
+            const input = document.getElementById('sandbox-input').value;
+            if (!inst || !input) return alert("Fill both fields!");
+            document.getElementById('sandbox-result').innerText = "AI Thinking...";
+            ws.send(JSON.stringify({ type: 'test_sandbox', payload: JSON.stringify({ instruction: inst, input: input }) }));
+        }
+
+        function sendNotification(title, body) {
+            if (!("Notification" in window)) return;
+            if (Notification.permission === "granted") {
+                new Notification(title, { body: body, icon: '/favicon.ico' });
+            } else if (Notification.permission !== "denied") {
+                Notification.requestPermission();
+            }
+        }
+
+        function addGalleryItem(url) {
+            const g = document.getElementById('gallery-grid');
+            if (g.children[0] && g.children[0].innerText.includes('No recent')) g.innerHTML = '';
+
+            const div = document.createElement('div');
+            div.style = 'border-radius: 8px; overflow: hidden; height: 100px; border: 1px solid var(--glass-border); position: relative; background: rgba(255,255,255,0.05); display: flex; align-items: center; justify-content: center;';
+
+            const lowUrl = url.toLowerCase();
+            if (lowUrl.endsWith('.mp4') || lowUrl.endsWith('.gif')) {
+                div.innerHTML = `<video src="${url}" style="width:100%; height:100%; object-fit: cover; cursor: pointer;" onclick="window.open(this.src)" muted loop></video>
+                                <span style="position:absolute; top:4px; right:4px; font-size:8px; background:rgba(0,0,0,0.5); color:white; padding:1px 3px; border-radius:2px;">VID</span>`;
+            } else if (lowUrl.endsWith('.ogg') || lowUrl.endsWith('.mp3')) {
+                div.innerHTML = `<div style="font-size:1.5rem; cursor:pointer;" onclick="window.open('${url}')">🎤</div>
+                                <span style="position:absolute; top:4px; right:4px; font-size:8px; background:rgba(0,0,0,0.5); color:white; padding:1px 3px; border-radius:2px;">AUD</span>`;
+            } else if (lowUrl.match(/\.(jpg|jpeg|png|webp)$/)) {
+                div.innerHTML = `<img src="${url}" style="width:100%; height:100%; object-fit: cover; cursor: pointer;" onclick="window.open(this.src)">`;
+            } else {
+                div.innerHTML = `<div style="font-size:1.5rem; cursor:pointer;" onclick="window.open('${url}')">📄</div>
+                                <span style="position:absolute; top:4px; right:4px; font-size:8px; background:rgba(0,0,0,0.5); color:white; padding:1px 3px; border-radius:2px;">DOC</span>`;
+            }
+
+            div.style.animation = 'fadeIn 0.5s ease';
+            g.prepend(div);
+            if (g.children.length > 24) g.lastChild.remove();
+        }
+
+        function renderFwdHistory(items) {
+            const body = document.getElementById('fwd-history-body');
+            body.innerHTML = '';
+            items.forEach(item => addFwdHistoryItem(item, true));
+        }
+
+        function addFwdHistoryItem(item, append = false) {
+            const body = document.getElementById('fwd-history-body');
+            const row = document.createElement('tr');
+            row.style.animation = 'fadeIn 0.3s ease-out';
+
+            let icon = '📝';
+            if (item.type === 'Photo') icon = '🖼️';
+            if (item.type === 'Video') icon = '🎬';
+
+            row.innerHTML = `
+                <td><span class="media-icon">${icon}</span>${item.type}</td>
+                <td style="color: var(--text-dim)">${item.timestamp}</td>
+                <td>${item.snippet || '<em style="opacity:0.5">Media Attachment</em>'}</td>
+            `;
+            if (append) body.appendChild(row);
+            else body.prepend(row);
+            if (body.children.length > 20) body.lastChild.remove();
+        }
+
+        function renderConfig(cfg) {
+            document.getElementById('cfg-enabled').checked = cfg.enabled;
+            document.getElementById('cfg-ai-enabled').checked = cfg.ai_enabled || false;
+            document.getElementById('cfg-ai-key').value = cfg.gemini_api_key || '';
+            document.getElementById('cfg-ai-model').value = cfg.ai_model || 'gemini-1.5-flash';
+
+            if (cfg.safety) {
+                document.getElementById('safe-daily-limit').value = cfg.safety.max_status_per_day;
+                document.getElementById('safe-status-interval').value = cfg.safety.min_status_interval / 1e9;
+                document.getElementById('safe-dm-burst').value = cfg.safety.dm_burst;
+                document.getElementById('safe-dm-refill').value = cfg.safety.dm_refill_rate / 1e9;
+                document.getElementById('safe-media-limit').value = cfg.safety.max_media_mb_per_hour / (1024 * 1024);
+                document.getElementById('safe-cooldown').value = cfg.safety.emergency_cool_down / (60 * 1e9);
+                document.getElementById('safe-sleep-start').value = cfg.safety.status_sleep_start;
+                document.getElementById('safe-sleep-end').value = cfg.safety.status_sleep_end;
+            }
+
+            const container = document.getElementById('cfg-routes-container');
+            container.innerHTML = '';
+            if (cfg.routes && cfg.routes.length > 0) {
+                cfg.routes.forEach(r => addRouteUI(r));
+            } else {
+                container.innerHTML = '<div style="color:var(--text-dim); font-size:0.8rem; text-align:center;">No routes configured</div>';
+            }
+        }
+
+        function addRouteUI(route = {}) {
+            const container = document.getElementById('cfg-routes-container');
+            if (container.innerText === 'No routes configured') container.innerHTML = '';
+
+            const id = Math.random().toString(36).substr(2, 9);
+            const div = document.createElement('div');
+            div.className = 'route-card';
+            div.id = `route-${id}`;
+
+            const st = route.source_type || 'telegram';
+            const tt = route.target_type || 'whatsapp';
+            const sid = route.source_id || '';
+            const tid = route.target_jid || 'status@broadcast';
+
+            div.innerHTML = `
+                <div class="route-header">
+                    <div style="display:flex; gap:0.5rem; align-items:center;">
+                        <select class="config-input route-st" onchange="saveConfig()" style="padding:4px; font-size:0.7rem;">
+                            <option value="telegram" ${st === 'telegram' ? 'selected' : ''}>TG</option>
+                            <option value="whatsapp" ${st === 'whatsapp' ? 'selected' : ''}>WA</option>
+                        </select>
+                        <span style="color:var(--text-dim);">➜</span>
+                        <select class="config-input route-tt" onchange="saveConfig()" style="padding:4px; font-size:0.7rem;">
+                            <option value="whatsapp" ${tt === 'whatsapp' ? 'selected' : ''}>WA</option>
+                            <option value="telegram" ${tt === 'telegram' ? 'selected' : ''}>TG</option>
+                        </select>
+                    </div>
+                    <button onclick="this.closest('.route-card').remove(); saveConfig();" style="background:none; border:none; color:var(--error); cursor:pointer; font-size:1.2rem;">&times;</button>
+                </div>
+
+                <div class="route-grid">
+                    <div class="route-field">
+                        <span class="stat-label" style="font-size:0.6rem;">Source</span>
+                        <div class="searchable-select">
+                            <input type="text" class="config-input route-source-name" placeholder="Search Source..." 
+                                value="${sid}" oninput="filterSearch(this.previousElementSibling.previousElementSibling.value, this.value, 'results-s-${id}', this.id, 'sid-${id}')" 
+                                id="input-s-${id}" style="font-size:0.7rem; padding:6px;">
+                            <input type="hidden" class="route-sid" id="sid-${id}" value="${sid}">
+                            <div class="search-results" id="results-s-${id}"></div>
+                        </div>
+                    </div>
+                    <div class="route-field">
+                        <span class="stat-label" style="font-size:0.6rem;">Target</span>
+                        <div class="searchable-select">
+                            <input type="text" class="config-input route-target-name" placeholder="Search Target..." 
+                                value="${tid}" oninput="filterSearch(this.previousElementSibling.previousElementSibling.value, this.value, 'results-t-${id}', this.id, 'tid-${id}')" 
+                                id="input-t-${id}" style="font-size:0.7rem; padding:6px;">
+                            <input type="hidden" class="route-tid" id="tid-${id}" value="${tid}">
+                            <div class="search-results" id="results-t-${id}"></div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="advanced-grid">
+                    <div class="route-field">
+                        <span class="stat-label" style="font-size:0.6rem;">Style</span>
+                        <select class="config-input route-style" onchange="saveConfig()" style="font-size:0.7rem; padding:4px;">
+                            <option value="casual" ${route.rewrite_style === 'casual' ? 'selected' : ''}>Casual</option>
+                            <option value="official" ${route.rewrite_style === 'official' ? 'selected' : ''}>Official</option>
+                            <option value="none" ${route.rewrite_style === 'none' ? 'selected' : ''}>None</option>
+                        </select>
+                    </div>
+                    <div class="route-field">
+                        <span class="stat-label" style="font-size:0.6rem;">Lang</span>
+                        <input type="text" class="config-input route-lang" placeholder="Translate To" value="${route.translation_lang || ''}" onchange="saveConfig()" style="font-size:0.7rem; padding:6px;">
+                    </div>
+                    <div class="route-field">
+                        <span class="stat-label" style="font-size:0.6rem;">Weight</span>
+                        <input type="number" class="config-input route-weight" value="${route.weight || 1}" onchange="saveConfig()" style="font-size:0.7rem; padding:6px;">
+                    </div>
+                </div>
+
+                <div style="margin-top:0.75rem; display:flex; gap:1rem; align-items:center;">
+                    <label style="font-size:0.7rem; display:flex; align-items:center; gap:0.3rem;">
+                        <input type="checkbox" class="route-filter" ${route.enable_filtering ? 'checked' : ''} onchange="saveConfig()"> Spam Filter
+                    </label>
+                    <label style="font-size:0.7rem; display:flex; align-items:center; gap:0.3rem;">
+                        <input type="checkbox" class="route-mirror" ${route.mirror_image ? 'checked' : ''} onchange="saveConfig()"> Image Mirror
+                    </label>
+                    <button onclick="toggleAdvancedRow('${id}')" style="background:none; border:none; color:var(--accent); font-size:0.7rem; cursor:pointer; margin-left:auto;">Fine-Tune AI</button>
+                </div>
+
+                <div id="adv-${id}" style="display: ${route.text_prompt || route.image_prompt || route.video_prompt || route.specific_model ? 'block' : 'none'}; margin-top:1rem; border-top:1px dashed rgba(255,255,255,0.1); padding-top:0.5rem;">
+                    <div style="display:grid; grid-template-columns: 1fr 1fr; gap:0.5rem; margin-bottom:0.5rem;">
+                        <div class="route-field">
+                            <span class="stat-label" style="font-size:0.55rem;">Text Prompt</span>
+                            <textarea class="config-input route-text-p" onchange="saveConfig()" style="font-size:0.65rem; height:40px;">${route.text_prompt || ''}</textarea>
+                        </div>
+                        <div class="route-field">
+                            <span class="stat-label" style="font-size:0.55rem;">Image Prompt</span>
+                            <textarea class="config-input route-image-p" onchange="saveConfig()" style="font-size:0.65rem; height:40px;">${route.image_prompt || ''}</textarea>
+                        </div>
+                    </div>
+                    <div style="display:grid; grid-template-columns: 1fr 1fr; gap:0.5rem;">
+                        <div class="route-field">
+                            <span class="stat-label" style="font-size:0.55rem;">Video Prompt</span>
+                            <textarea class="config-input route-video-p" onchange="saveConfig()" style="font-size:0.65rem; height:40px;">${route.video_prompt || ''}</textarea>
+                        </div>
+                        <div class="route-field">
+                            <span class="stat-label" style="font-size:0.55rem;">Specific Model</span>
+                            <select class="config-input route-model" onchange="saveConfig()" style="font-size:0.7rem; padding:4px;">
+                                <option value="" ${!route.specific_model ? 'selected' : ''}>Default (Adaptive)</option>
+                                <option value="gemini-1.5-flash" ${route.specific_model === 'gemini-1.5-flash' ? 'selected' : ''}>Flash 1.5</option>
+                                <option value="gemini-1.5-pro" ${route.specific_model === 'gemini-1.5-pro' ? 'selected' : ''}>Pro 1.5</option>
+                                <option value="gemini-2.0-flash-exp" ${route.specific_model === 'gemini-2.0-flash-exp' ? 'selected' : ''}>Flash 2.0 Exp</option>
+                            </select>
+                        </div>
+                    </div>
+                </div>
+            `;
+            container.appendChild(div);
+        }
+
+        function toggleAdvancedRow(id) {
+            const el = document.getElementById('adv-' + id);
+            el.style.display = el.style.display === 'none' ? 'block' : 'none';
+        }
+
+        function saveConfig() {
+            const routeCards = document.querySelectorAll('.route-card');
+            const routes = [];
+            routeCards.forEach(card => {
+                const sid = card.querySelector('.route-sid').value;
+                const tid = card.querySelector('.route-tid').value;
+                if (!sid || !tid) return;
+
+                routes.push({
+                    source_type: card.querySelector('.route-st').value,
+                    target_type: card.querySelector('.route-tt').value,
+                    source_id: sid,
+                    target_jid: tid,
+                    rewrite_style: card.querySelector('.route-style').value,
+                    weight: parseInt(card.querySelector('.route-weight').value) || 1,
+                    translation_lang: card.querySelector('.route-lang').value,
+                    enable_filtering: card.querySelector('.route-filter').checked,
+                    mirror_image: card.querySelector('.route-mirror').checked,
+                    text_prompt: card.querySelector('.route-text-p').value,
+                    image_prompt: card.querySelector('.route-image-p').value,
+                    video_prompt: card.querySelector('.route-video-p').value,
+                    specific_model: card.querySelector('.route-model').value
+                });
+            });
+
+            ws.send(JSON.stringify({
+                type: 'manual_config',
+                payload: JSON.stringify({
+                    enabled: document.getElementById('cfg-enabled').checked,
+                    gemini_api_key: document.getElementById('cfg-ai-key').value,
+                    ai_model: document.getElementById('cfg-ai-model').value,
+                    ai_enabled: document.getElementById('cfg-ai-enabled').checked,
+                    routes: routes
+                })
+            }));
+        }
+
+        document.addEventListener('click', (e) => {
+            if (!e.target.closest('.searchable-select')) {
+                document.querySelectorAll('.search-results').forEach(r => r.style.display = 'none');
+            }
+        });
+
+        function updateConfig() {
+            saveConfig();
+        }
+
+        function updateSafety() {
+            const safety = {
+                max_status_per_day: parseInt(document.getElementById('safe-daily-limit').value),
+                min_status_interval: parseInt(document.getElementById('safe-status-interval').value) * 1e9,
+                dm_burst: parseInt(document.getElementById('safe-dm-burst').value),
+                dm_refill_rate: parseInt(document.getElementById('safe-dm-refill').value) * 1e9,
+                max_media_mb_per_hour: parseInt(document.getElementById('safe-media-limit').value) * 1024 * 1024,
+                emergency_cool_down: parseInt(document.getElementById('safe-cooldown').value || 30) * 60 * 1e9,
+                status_sleep_start: parseInt(document.getElementById('safe-sleep-start').value),
+                status_sleep_end: parseInt(document.getElementById('safe-sleep-end').value)
+            };
+            ws.send(JSON.stringify({ type: 'update_safety', payload: JSON.stringify(safety) }));
+        }
+
+        function resetWASession() {
+            if (!confirm("Are you sure? This will delete your local session and force a fresh login.")) return;
+            ws.send(JSON.stringify({ type: 'wa_reset', payload: '' }));
+            alert("Session reset triggered. Please refresh the page in a few seconds.");
+            location.reload();
+        }
+
+
+        function switchTab(t) {
+            document.querySelectorAll('.auth-tab').forEach(x => x.classList.remove('active'));
+            document.getElementById('tab-' + t).classList.add('active');
+            document.getElementById('section-wa').style.display = t === 'wa' ? 'block' : 'none';
+            document.getElementById('section-tg').style.display = t === 'tg' ? 'flex' : 'none';
+        }
+
+        function toggleWAMethod(m) {
+            waQRView.style.display = m === 'qr' ? 'block' : 'none';
+            waPhoneView.style.display = m === 'phone' ? 'flex' : 'none';
+        }
+
+        function renderQR(code) {
+            qrDiv.innerHTML = '';
+            new QRCode(qrDiv, {
+                text: code,
+                width: 320,
+                height: 320,
+                colorDark: "#000000",
+                colorLight: "#ffffff",
+                correctLevel: QRCode.CorrectLevel.H
+            });
+            if (waQRView.style.display !== 'none') addLog('Auth', 'New WhatsApp QR generated');
+        }
+
+        function requestWAPair() {
+            const phone = document.getElementById('wa-phone').value.trim();
+            if (!phone) return alert('Enter phone!');
+            ws.send(JSON.stringify({ type: 'wa_pair_request', payload: phone }));
+            document.getElementById('wa-pair-btn').innerText = 'Requesting...';
+        }
+
+        function retryLast() {
+            if (!confirm("Forward the last message from the Apollo Channel to WhatsApp?")) return;
+            addLog('System', 'Requesting retry of last message...');
+            ws.send(JSON.stringify({ type: 'retry_last_msg', payload: '' }));
+        }
+
+        function renderWAPair(code) {
+            waPairCodeArea.style.display = 'flex';
+            waPairCodeDisplay.innerText = code;
+            document.getElementById('wa-pair-btn').style.display = 'none';
+            addLog('Auth', 'WhatsApp Pairing Code received: ' + code);
+        }
+
+        function showTGPrompt(type) {
+            switchTab('tg');
+            currentTGPrompt = type;
+            tgStatus.innerText = "Telegram Auth: Please enter " + type + ".";
+            tgInput.style.display = 'block';
+            tgBtn.style.display = 'block';
+            tgInput.value = '';
+            tgInput.placeholder = "Enter " + type + "...";
+            tgInput.focus();
+        }
+
+        function submitTGAuth() {
+            const val = tgInput.value.trim();
+            if (!val) return;
+            ws.send(JSON.stringify({ type: 'tg_' + currentTGPrompt, payload: val }));
+            tgStatus.innerText = "Submitting " + currentTGPrompt + "...";
+            tgInput.style.display = 'none';
+            tgBtn.style.display = 'none';
+        }
+
+        function addLog(time, text) {
+            const row = document.createElement('div');
+            row.className = 'log-entry';
+            let msgClass = 'log-msg';
+            if (text.includes('Forwarding') || text.includes('Processing')) msgClass += ' highlight';
+            row.innerHTML = `<span class="log-time">${time}</span><span class="${msgClass}">${text}</span>`;
+            logsDiv.appendChild(row);
+            logsDiv.scrollTop = logsDiv.scrollHeight;
+        }
+
+        setInterval(() => {
+            const m = Math.floor(++seconds / 60).toString().padStart(2, '0');
+            const s = (seconds % 60).toString().padStart(2, '0');
+            document.getElementById('uptime').innerText = m + ":" + s;
+        }, 1000);
+
+        // Poll Safety Stats every 5s
+        setInterval(() => {
+            if (ws && ws.readyState === WebSocket.OPEN) {
+                ws.send(JSON.stringify({ type: 'get_safety_stats', payload: '' }));
+            }
+        }, 5000);
+
+        let activityChart = null;
+
+        function initChart() {
+            const ctx = document.getElementById('activityChart').getContext('2d');
+            activityChart = new Chart(ctx, {
+                type: 'line',
+                data: {
+                    labels: Array.from({ length: 24 }, (_, i) => `${i}:00`),
+                    datasets: [{
+                        label: 'Messages',
+                        data: Array(24).fill(0),
+                        borderColor: '#38bdf8',
+                        backgroundColor: 'rgba(56, 189, 248, 0.1)',
+                        fill: true,
+                        tension: 0.4,
+                        borderWidth: 2,
+                        pointRadius: 0
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: { legend: { display: false }, tooltip: { enabled: true } },
+                    scales: {
+                        x: { display: false },
+                        y: {
+                            beginAtZero: true,
+                            grid: { color: 'rgba(255,255,255,0.05)' },
+                            ticks: { color: 'rgba(255,255,255,0.5)', font: { size: 10 } }
+                        }
+                    }
+                }
+            });
+        }
+
+        function renderGauge(stats) {
+            if (!stats) return;
+
+            if (stats.hourly_stats && activityChart) {
+                activityChart.data.datasets[0].data = stats.hourly_stats;
+                activityChart.update('none'); // silent update
+            }
+
+            // Daily Limit
+            const dailyPct = (stats.status_today / stats.status_limit) * 100;
+            document.getElementById('safety-daily').innerText = `${stats.status_today}/${stats.status_limit}`;
+            document.getElementById('fill-daily').style.width = Math.min(dailyPct, 100) + '%';
+            document.getElementById('fill-daily').style.backgroundColor = dailyPct > 90 ? 'var(--error)' : 'var(--success)';
+
+            // Token Bucket (Inverse: Empty is bad)
+            // Tokens usually 0-5. 
+            // 5/5 = 100%. 0/5 = 0%.
+            const maxTokens = 5; // simplified assumption or pass from backend
+            const tokenPct = (stats.dm_tokens / maxTokens) * 100;
+            document.getElementById('safety-tokens').innerText = `${stats.dm_tokens}/${maxTokens}`;
+            document.getElementById('fill-tokens').style.width = Math.min(tokenPct, 100) + '%';
+            document.getElementById('fill-tokens').style.backgroundColor = tokenPct < 20 ? 'var(--error)' : 'var(--success)';
+
+            // Cooldown/Sleep
+            const coolEl = document.getElementById('safety-cooldown');
+            if (stats.cooldown) { // True means Cooling Down (based on backend logic: !time.After(until))
+                // Actually my backend logic was !After, so True = In Cooldown.
+                // Wait. !time.Now().After(coolDownUntil) -> If Now is NOT after until, we are waiting.
+                coolEl.innerText = "❄️ Cooldown";
+                coolEl.style.color = "var(--error)";
+            } else {
+                coolEl.innerText = "● Ready";
+                coolEl.style.color = "var(--success)";
+            }
+
+            const sleepEl = document.getElementById('safety-sleep');
+            if (stats.sleep_mode) {
+                sleepEl.innerText = "🌙 Sleep Mode";
+                sleepEl.style.color = "var(--text-dim)";
+            } else {
+                sleepEl.innerText = "";
+            }
+        }
+
+        function toggleTheme() {
+            const body = document.body;
+            const isDark = !body.getAttribute('data-theme'); // default is dark, so null check
+            if (isDark) {
+                // Switch to Light
+                body.setAttribute('data-theme', 'light');
+                localStorage.setItem('theme', 'light');
+            } else {
+                body.removeAttribute('data-theme');
+                localStorage.setItem('theme', 'dark');
+            }
+        }
+
+        // Init Theme
+        if (localStorage.getItem('theme') === 'light') document.body.setAttribute('data-theme', 'light');
+
+        function sendManualPost() {
+            const txt = document.getElementById('manual-msg').value.trim();
+            if (!txt) return;
+            if (!confirm("Post this status update to WhatsApp?")) return;
+
+            ws.send(JSON.stringify({ type: 'manual_post', payload: txt }));
+            document.getElementById('manual-msg').value = '';
+            addLog('System', 'Manual post queued.');
+        }
+
+        initChart();
+        connect();
+    </script>
+</body>
+
+</html>

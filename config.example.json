@@ -1,0 +1,7 @@
+{
+    "enabled": false,
+    "routes": [],
+    "ai_enabled": false,
+    "gemini_api_key": "",
+    "ai_model": "gemini-2.5-flash"
+}

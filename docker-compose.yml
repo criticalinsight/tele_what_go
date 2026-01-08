@@ -1,0 +1,17 @@
+version: '3.8'
+
+services:
+  bridge:
+    build: .
+    container_name: tele_what_bridge
+    restart: unless-stopped
+    ports:
+      - "8082:8082"
+    volumes:
+      - ./data:/app/data
+      - ./tmp:/app/tmp
+    environment:
+      - GEMINI_API_KEY=${GEMINI_API_KEY}
+      - PORT=8082
+    # Ensure tmp directory exists for gallery
+    command: /bin/sh -c "mkdir -p tmp data && ./telewhat"
