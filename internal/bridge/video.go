@@ -1,15 +1,16 @@
 package bridge
 
 import (
+	"context"
 	"fmt"
 	"os/exec"
 	"path/filepath"
 	"strings"
 )
 
-func (b *Bridge) splitVideo(inputPath string) ([]string, error) {
+func (b *Bridge) splitVideo(ctx context.Context, inputPath string) ([]string, error) {
 	// 1. Get duration via ffprobe
-	durCmd := exec.Command("ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "default=noprint_wrappers=1:nokey=1", inputPath)
+	durCmd := exec.CommandContext(ctx, "ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "default=noprint_wrappers=1:nokey=1", inputPath)
 	durOut, err := durCmd.Output()
 	if err != nil {
 		return nil, fmt.Errorf("ffprobe failed: %v", err)
@@ -18,7 +19,7 @@ func (b *Bridge) splitVideo(inputPath string) ([]string, error) {
 	var duration float64
 	fmt.Sscanf(string(durOut), "%f", &duration)
 
-	if duration <= 31.0 { // Allow 1s buffer for 30s limit
+	if duration <= 31.0 {
 		return []string{inputPath}, nil
 	}
 
@@ -31,8 +32,7 @@ func (b *Bridge) splitVideo(inputPath string) ([]string, error) {
 
 	for start := 0.0; start < duration; start += 30.0 {
 		outPath := filepath.Join("tmp", fmt.Sprintf("%s_part_%d%s", name, len(chunks), ext))
-		// ffmpeg -ss [start] -t 30 -i [input] -c copy [output]
-		splitCmd := exec.Command("ffmpeg", "-ss", fmt.Sprintf("%.1f", start), "-t", "30", "-i", inputPath, "-c", "copy", "-y", outPath)
+		splitCmd := exec.CommandContext(ctx, "ffmpeg", "-ss", fmt.Sprintf("%.1f", start), "-t", "30", "-i", inputPath, "-c", "copy", "-y", outPath)
 		if err := splitCmd.Run(); err != nil {
 			b.logInfo("Split failed at %.1f: %v. Continuing...", start, err)
 			continue

@@ -15,7 +15,8 @@ import (
 type Client struct {
 	WA         *whatsmeow.Client
 	Container  *sqlstore.Container
-	QRCallback func(code string)
+	QRCallback    func(code string)
+	LoginCallback func()
 }
 
 func NewClient(dbFile string, qrCallback func(code string)) (*Client, error) {
@@ -34,6 +35,14 @@ func NewClient(dbFile string, qrCallback func(code string)) (*Client, error) {
 
 	client := whatsmeow.NewClient(deviceStore, clientLog)
 	return &Client{WA: client, Container: container, QRCallback: qrCallback}, nil
+}
+
+func (c *Client) Start(ctx context.Context) error {
+	return c.Connect()
+}
+
+func (c *Client) Stop() {
+	c.Disconnect()
 }
 
 func (c *Client) Connect() error {
@@ -59,6 +68,9 @@ func (c *Client) Connect() error {
 					return
 				case "success":
 					fmt.Println("QR Scan Successful!")
+					if c.LoginCallback != nil {
+						c.LoginCallback()
+					}
 					return
 				default:
 					fmt.Printf("WA Login Event: %s\n", evt.Event)
@@ -79,6 +91,9 @@ func (c *Client) Connect() error {
 			return err
 		}
 		fmt.Println("WhatsApp Connected via Session.")
+		if c.LoginCallback != nil {
+			c.LoginCallback()
+		}
 	}
 	return nil
 }

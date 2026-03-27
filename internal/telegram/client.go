@@ -59,7 +59,9 @@ type Client struct {
 	Client     *telegram.Client
 	Dispatcher *updates.Manager
 	Downloader *downloader.Downloader
-	AuthCB     AuthCallbacks
+	AuthCB         AuthCallbacks
+	MessageHandler func(*tg.Message)
+	ReadyHandler   func(context.Context, *telegram.Client) error
 }
 
 func NewClient(appID int, appHash string, cb AuthCallbacks) *Client {
@@ -80,20 +82,21 @@ func (s simpleHandler) Handle(ctx context.Context, u tg.UpdatesClass) error {
 }
 
 // Start connects to Telegram, authenticates, and listens for updates
-func (c *Client) Start(ctx context.Context, handler func(*tg.Message), onReady func(context.Context, *telegram.Client) error) error {
+func (c *Client) Start(ctx context.Context) error {
 	// Custom Update Dispatcher
 	d := updates.New(updates.Config{
 		Handler: simpleHandler(func(ctx context.Context, u tg.UpdatesClass) error {
+			if c.MessageHandler == nil { return nil }
 			// Helper to process a single update
 			processUpdate := func(upd tg.UpdateClass) {
 				switch v := upd.(type) {
 				case *tg.UpdateNewChannelMessage:
 					if m, ok := v.Message.(*tg.Message); ok {
-						handler(m)
+						c.MessageHandler(m)
 					}
 				case *tg.UpdateNewMessage:
 					if m, ok := v.Message.(*tg.Message); ok {
-						handler(m)
+						c.MessageHandler(m)
 					}
 				}
 			}
@@ -106,22 +109,20 @@ func (c *Client) Start(ctx context.Context, handler func(*tg.Message), onReady f
 					Message: v.Message,
 					PeerID:  &tg.PeerUser{UserID: v.UserID},
 				}
-				handler(msg)
+				c.MessageHandler(msg)
 			case *tg.UpdateShortChatMessage:
 				msg := &tg.Message{
 					ID:      v.ID,
 					Message: v.Message,
 					PeerID:  &tg.PeerChat{ChatID: v.ChatID},
 				}
-				handler(msg)
+				c.MessageHandler(msg)
 			case *tg.Updates:
 				for _, upd := range v.Updates {
-					// fmt.Printf("DEBUG: Update type %T\n", upd)
 					processUpdate(upd)
 				}
 			case *tg.UpdatesCombined:
 				for _, upd := range v.Updates {
-					// fmt.Printf("DEBUG: Combined update type %T\n", upd)
 					processUpdate(upd)
 				}
 			}
@@ -156,8 +157,10 @@ func (c *Client) Start(ctx context.Context, handler func(*tg.Message), onReady f
 
 		fmt.Println("Telegram: Listening for updates...")
 
-		if onReady != nil {
-			if err := onReady(ctx, c.Client); err != nil {
+		fmt.Println("Telegram: Listening for updates...")
+
+		if c.ReadyHandler != nil {
+			if err := c.ReadyHandler(ctx, c.Client); err != nil {
 				return err
 			}
 		}
@@ -166,6 +169,10 @@ func (c *Client) Start(ctx context.Context, handler func(*tg.Message), onReady f
 		<-ctx.Done()
 		return nil
 	})
+}
+
+func (c *Client) Stop() {
+	// Stop is implicitly handled by context cancellation in Run
 }
 
 func (c *Client) Download(ctx context.Context, loc tg.InputFileLocationClass, w io.Writer) error {

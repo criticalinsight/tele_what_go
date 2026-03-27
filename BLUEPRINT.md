@@ -7,12 +7,15 @@ This document provides a deep-dive into the architecture and operational logic o
 The bridge follows a modular structure to ensure thread safety, scalability, and ease of extension.
 
 ### Core Components
-1. **Telegram Client (`internal/telegram`)**: Wraps `gotd/td` to handle MTProto connection, QR/Phone login, and media downloading. Properly initializes API requests with required fields (e.g., `OffsetPeer` for dialog fetching).
-2. **WhatsApp Client (`internal/whatsapp`)**: Wraps `whatsmeow` to manage Signal protocol sessions, media uploading, and message delivery.
-3. **Bridge Engine (`internal/bridge`)**: The orchestrator that handles the message pipeline, AI integration, and routing rules.
-4. **Safety Middleware (`internal/safety`)**: A governor that enforces rate limits and humanization logic (circadian rhythms, jitter, tokens).
-5. **UI Server (`internal/server`)**: A high-performance WebSocket server powering the real-time dashboard.
-6. **Persistence Layer (`internal/db`)**: SQLite-backed storage for forwarding history and session metadata.
+### Core Components
+1. **Supervisor** (`supervisor.go`): Lifecycle manager for all services (UI, DB, WA, TG).
+2. **RuleStore** (`store.go`): Persistence abstraction decoupling logic from SQLite schema.
+3. **Materializer** (`materializer.go`): Handles media resolution and metadata extraction.
+4. **Dispatcher** (`dispatcher.go`): Pure transport for target message delivery.
+5. **Transformer** (`transformer.go`): AI content enrichment (Gemini-driven).
+6. **Router** (`router.go`): Logic for route matching and weighted load balancing.
+7. **EventBus** (`events.go`): Thread-safe telemetry and logging publisher.
+8. **UI Server** (`internal/server`): WebSocket dashboard for real-time monitoring.
 
 ---
 
@@ -20,10 +23,10 @@ The bridge follows a modular structure to ensure thread safety, scalability, and
 
 ```mermaid
 graph LR
-    A[Telegram Message] --> B{Bridge Engine}
-    B --> C[AI Intelligence]
-    C --> D[Safety Governor]
-    D --> E[WhatsApp Forward]
+    A[Telegram] --> B[Router / Match]
+    B --> C[Fetcher / Media]
+    C --> D[Transformer / AI]
+    D --> E[Relayer / Relay]
 ```
 
 1. **Detection**: `onTelegramMessage` filters incoming messages by configured `SourceID`.
@@ -63,6 +66,23 @@ Combined instructions are sent depending on route settings:
 - **Token Bucket**: Rate limits DM forwarding to prevent account flagging.
 - **Cooldown**: Automated cooling periods if high error rates are detected (e.g., WhatsApp server-side throttling).
 - **Janitor**: Automatically purges temporary media files after 24 hours to maintain disk health.
+
+## 🧠 Advanced Architecture (Hickey Principles)
+
+### 1. Functional Dependency Injection
+Instead of components "reaching into" the global `Bridge` struct, the system uses narrow interfaces defined in `interfaces.go`. 
+- **The Materializer** only knows about a `Downloader` and a `VideoProcessor`. 
+- **The Dispatcher** only knows about a `MessengerRegistry`.
+This ensures that the core logic is 100% decoupled from its execution environment (SDKs, Database, UI).
+
+### 2. State Purity & Event-Driven UI
+The system treats **Identity** as separate from **State**. 
+- The `Bridge` struct is an **Identity** (an orchestrator) but carries almost zero mutable **State**.
+- Telemetry (Last Message, Message Count, Status) is never "read" from the bridge. Instead, it is "emitted" as a series of **Values** via the `EventBus`.
+- The UI is a pure consumer of these values, ensuring that the system logic remains "Simple" and free from representational braiding.
+
+### 3. Open Data Model
+The `MessageEnvelope` is not a fixed schema. By utilizing a generic `Metadata map[string]interface{}`, any component (like the Transformer) can attach arbitrary data (AI analysis, source tags, processing metrics) without modifying the core system definition.
 
 ---
 

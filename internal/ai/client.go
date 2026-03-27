@@ -13,7 +13,7 @@ import (
 )
 
 var (
-	modelPriority = []string{"gemini-3-flash", "gemini-2.5-pro", "gemini-2.5-flash"}
+	modelPriority = []string{"gemini-3.1-flash-lite", "gemini-2.0-flash", "gemini-1.5-pro", "gemini-1.5-flash"}
 )
 
 type Client struct {
@@ -71,7 +71,7 @@ func (c *Client) callAI(ctx context.Context, reqBody generateContentRequest, tim
 }
 
 func (c *Client) OptimizeCaption(ctx context.Context, input string) (string, string, error) {
-	prompt := "You are a social media manager. Rewrite the following Telegram post for a casual WhatsApp Status audience. Keep it under 200 chars. Use engaging emojis. Don't change key facts. Text: " + input
+	prompt := "You are a luxury social media strategist. Transcend the original Telegram post into a high-engagement WhatsApp Status. Use a sophisticated, witty, and minimalist tone. Focus on evocative emojis and a premium aesthetic. Mandatory: Keep it under 180 characters. Do not hallucinate. Original Text: " + input
 
 	reqBody := generateContentRequest{
 		Contents: []content{{
@@ -107,7 +107,7 @@ func (c *Client) TranscribeMedia(ctx context.Context, mediaData []byte, mimeType
 		if strings.HasPrefix(mimeType, "audio/") {
 			prompt = "Please transcribe this audio. Return only the transcription text."
 		} else if strings.HasPrefix(mimeType, "video/") {
-			prompt = "Please provide a short caption/summary of this video. Keep it engaging for WhatsApp Status."
+			prompt = "Analyze this video and craft a cinematic, high-impact caption for a WhatsApp Status. The caption should feel exclusive and high-end. Limit to 150 characters with select premium emojis. Tone: Witty/Sophisticated."
 		} else {
 			prompt = "Describe this media content."
 		}

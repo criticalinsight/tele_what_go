@@ -3,6 +3,8 @@ package bridge
 import (
 	"context"
 	"fmt"
+	"io"
+	"os"
 	"sync"
 	"time"
 
@@ -14,15 +16,14 @@ import (
 	myTelegram "tele_what_go/internal/telegram"
 	"tele_what_go/internal/whatsapp"
 
+	"github.com/gotd/td/telegram"
 	"github.com/gotd/td/tg"
 )
 
 type Config struct {
 	TGAppID       int
 	TGAppHash     string
-	WADatabase    string
-	UseLastMsg    bool
-	SafetyEnabled bool
+	WADatabase    string // Legacy
 }
 
 type msgState struct {
@@ -36,228 +37,269 @@ type msgState struct {
 }
 
 type Bridge struct {
-	Config Config
+	Config     Config
+	Supervisor *Supervisor
+	Store      *RuleStore
+	Bus        *EventBus
+	Safety     *safety.SafetyManager
+	Cfg        *config.Config
+	
+	// Pipeline components
+	Materializer *Materializer
+	Transformer  *Transformer
+	Dispatcher   *Dispatcher
+	Router       *Router
+	
+	// Services
+	TG    *myTelegram.Client
+	WAMap map[string]*whatsapp.Client
+	UI    *server.Server
+	AI    *ai.Client
+	DB    *db.Database // Deprecated: use Store
 
-	// Components
-	TG     *myTelegram.Client
-	WAMap  map[string]*whatsapp.Client // Alias -> Client
-	UI     *server.Server
-	Safety *safety.SafetyManager
-	Cfg    *config.Config
-	AI     *ai.Client
-
-	// State
-	tgPhoneChan  chan string
-	tgCodeChan   chan string
-	tgPassChan   chan string
+	auth AuthSession
+	
 	channelNames sync.Map
-	DB           *db.Database
+	ctx          context.Context
+	cancel       context.CancelFunc
+	mu           sync.RWMutex
+}
 
-	cancel context.CancelFunc
-	mu     sync.RWMutex
-
-	lastMsg *msgState
-	logs    []string
+type AuthSession struct {
+	PhoneChan chan string
+	CodeChan  chan string
+	PassChan  chan string
 }
 
 func New(cfg Config) *Bridge {
-	loadedCfg, _ := config.Load() // Ignore error, uses default if missing
-	return &Bridge{
-		Config:      cfg,
-		Safety:      safety.NewEstablishedAccountConfig(),
-		Cfg:         loadedCfg,
-		tgPhoneChan: make(chan string),
-		tgCodeChan:  make(chan string),
-		tgPassChan:  make(chan string),
-		WAMap:       make(map[string]*whatsapp.Client),
+	loadedCfg, _ := config.Load()
+	b := &Bridge{
+		Config:     cfg,
+		Safety:     safety.NewEstablishedAccountConfig(),
+		Cfg:        loadedCfg,
+		Bus:        NewEventBus(100),
+		Supervisor: NewSupervisor(),
+		auth: AuthSession{
+			PhoneChan: make(chan string),
+			CodeChan:  make(chan string),
+			PassChan:  make(chan string),
+		},
 	}
+	
+	b.Store = &RuleStore{Bridge: b, Path: "tele_what.db"}
+	b.Materializer = NewMaterializer(b, b, b, b)
+	b.Dispatcher = NewDispatcher(b, b)
+	b.Router = &Router{}
+	b.Transformer = &Transformer{}
+	
+	return b
 }
 
-func (b *Bridge) logInfo(format string, v ...interface{}) {
-	msg := fmt.Sprintf(format, v...)
-	if b.UI != nil {
-		b.UI.Broadcast("log", msg)
+// Interface Implementations
+func (b *Bridge) Log(format string, args ...interface{}) { b.Bus.Log(format, args...) }
+func (b *Bridge) Emit(typ string, payload interface{})   { b.Bus.Emit(typ, payload) }
+func (b *Bridge) Resolve(id int64) string                { return b.resolveChannelName(id) }
+func (b *Bridge) SplitVideo(ctx context.Context, path string) ([]string, error) { return b.splitVideo(ctx, path) }
+func (b *Bridge) Download(ctx context.Context, loc tg.InputFileLocationClass, w io.Writer) error {
+	if b.TG == nil { return fmt.Errorf("TG not started") }
+	return b.TG.Download(ctx, loc, w)
+}
+func (b *Bridge) GetClient(alias string) (*whatsapp.Client, bool) {
+	b.mu.RLock()
+	defer b.mu.RUnlock()
+	c, ok := b.WAMap[alias]
+	if !ok {
+		for _, v := range b.WAMap { return v, true }
 	}
-	b.mu.Lock()
-	b.logs = append(b.logs, fmt.Sprintf("[%s] %s", time.Now().Format("15:04:05"), msg))
-	if len(b.logs) > 50 {
-		b.logs = b.logs[1:]
-	}
-	b.mu.Unlock()
+	return c, ok
+}
+
+func (b *Bridge) logInfo(format string, args ...interface{}) {
+	b.Bus.Log(format, args...)
 }
 
 func (b *Bridge) Start(ctx context.Context) error {
-	ctx, b.cancel = context.WithCancel(ctx)
-
-	// 1. Init UI Server
+	b.ctx, b.cancel = context.WithCancel(ctx)
+	
+	// 1. Initial Services
+	b.Supervisor.Add("Store", b.Store)
+	
 	b.UI = server.New()
-	go b.UI.Start(":8082")
+	b.UI.Addr = ":8082"
 	b.setupUIHandlers()
-
-	// 1.5 Init Database
-	database, err := db.Connect("tele_what.db")
-	if err != nil {
-		b.logInfo("Database Error: %v", err)
-	} else {
-		b.DB = database
-		b.logInfo("SQLite Database Connected.")
-
-		// Rule Migration: Check if config.json has routes and DB is empty
-		dbRoutes, _ := b.DB.GetRoutes()
-		_, cfgRoutes := b.Cfg.Get()
-		if len(dbRoutes) == 0 && len(cfgRoutes) > 0 {
-			b.logInfo("Migrating %d rules from config.json to SQLite...", len(cfgRoutes))
-			var ruleMaps []map[string]interface{}
-			for _, r := range cfgRoutes {
-				sourceID := fmt.Sprintf("%d", r.SourceID) // Convert legacy int64
-				ruleMaps = append(ruleMaps, map[string]interface{}{
-					"source_type":      "telegram", // Legacy were always TG
-					"target_type":      "whatsapp", // Legacy were always WA
-					"source_id":        sourceID,
-					"target_jid":       r.TargetJID,
-					"rewrite_style":    r.RewriteStyle,
-					"weight":           r.Weight,
-					"translation_lang": r.TranslationLang,
-					"enable_filtering": r.EnableFiltering,
-					"custom_prompt":    r.CustomPrompt,
-					"text_prompt":      r.CustomPrompt, // Hybrid legacy
-					"image_prompt":     "",
-					"video_prompt":     "",
-					"mirror_image":     r.MirrorImage,
-					"voice_synthesis":  r.VoiceSynthesis,
-					"account_alias":    r.AccountAlias,
-					"delay_seconds":    r.DelaySeconds,
-					"specific_model":   "",
-				})
-			}
-			if err := b.DB.SaveRoutes(ruleMaps); err == nil {
-				// Clear Cfg routes to signify migration done
-				b.Cfg.Update(b.Cfg.Enabled, nil, b.Cfg.GeminiAPIKey, b.Cfg.AIModel, b.Cfg.AIEnabled)
-				_ = b.Cfg.Save()
-				b.logInfo("Rule migration complete.")
-			}
-		}
-
-		// Update Cache
-		dbRoutes, _ = b.DB.GetRoutes()
-		var finalRoutes []config.Route
-		for _, r := range dbRoutes {
-			finalRoutes = append(finalRoutes, config.Route{
-				SourceType:      r["source_type"].(string),
-				TargetType:      r["target_type"].(string),
-				SourceID:        r["source_id"].(string),
-				TargetJID:       r["target_jid"].(string),
-				RewriteStyle:    r["rewrite_style"].(string),
-				Weight:          r["weight"].(int),
-				TranslationLang: r["translation_lang"].(string),
-				EnableFiltering: r["enable_filtering"].(bool),
-				CustomPrompt:    r["custom_prompt"].(string),
-				TextPrompt:      r["text_prompt"].(string),
-				ImagePrompt:     r["image_prompt"].(string),
-				VideoPrompt:     r["video_prompt"].(string),
-				MirrorImage:     r["mirror_image"].(bool),
-				VoiceSynthesis:  r["voice_synthesis"].(bool),
-				AccountAlias:    r["account_alias"].(string),
-				DelaySeconds:    r["delay_seconds"].(int),
-				SpecificModel:   r["specific_model"].(string),
-			})
-		}
-		b.Cfg.Update(b.Cfg.Enabled, finalRoutes, b.Cfg.GeminiAPIKey, b.Cfg.AIModel, b.Cfg.AIEnabled)
+	b.Supervisor.Add("UI", b.UI)
+	
+	// 2. Start Store first to load rules
+	if err := b.Store.Start(b.ctx); err != nil {
+		return err
 	}
+	
+	// Migrate legacy rules if necessary
+	b.migrateLegacyRules()
+	
+	// Load rules into cache
+	routes, _ := b.Store.LoadRules()
+	b.Cfg.Update(b.Cfg.Enabled, routes, b.Cfg.GeminiAPIKey, b.Cfg.AIModel, b.Cfg.AIEnabled)
 
-	// 2. Init Config
-	enabled, routes := b.Cfg.Get()
-	b.logInfo("Config Ready: Enabled=%v, Active Rules=%d", enabled, len(routes))
-
+	// 3. AI Service
 	aiEnabled, aiKey, _ := b.Cfg.GetAI()
 	if aiEnabled && aiKey != "" {
 		b.AI = ai.New(aiKey, "")
-		b.logInfo("AI Intelligent Model Router Enabled (Priority: Flash 3 -> Pro 2.5 -> Flash 2.5)")
+		b.Transformer.AI = b.AI
+		b.Bus.Log("AI Service Enabled.")
 	}
 
-	// 3. Init WhatsApp Accounts
-	_, _, accounts := b.Cfg.GetMulti() // Need to add GetMulti or just use Get
+	// 4. WhatsApp Services
+	b.WAMap = make(map[string]*whatsapp.Client)
+	_, _, accounts := b.Cfg.GetMulti()
 	if len(accounts) == 0 && b.Config.WADatabase != "" {
-		// Fallback for legacy single account
 		accounts = []config.WAAccount{{Alias: "default", DBFile: b.Config.WADatabase}}
 	}
-
+	
 	for _, acc := range accounts {
 		alias := acc.Alias
 		client, _ := whatsapp.NewClient(acc.DBFile, func(code string) {
-			b.UI.Broadcast("wa_pair_code", map[string]string{"alias": alias, "code": code})
+			b.UI.Broadcast("qr", code)
 		})
-
-		// WA Handlers
-		client.AddEventHandler(func(evt interface{}) {
-			b.onWhatsAppEvent(alias, evt)
-		})
-
-		if err := client.Connect(); err != nil {
-			b.logInfo("WA [%s] Connect Error: %v", alias, err)
-		} else {
-			b.logInfo("WhatsApp [%s] Connected.", alias)
+		client.LoginCallback = func() {
+			b.UI.Broadcast("wa_auth_success", alias)
 		}
 		b.WAMap[alias] = client
+		b.Supervisor.Add("WA:"+alias, client)
 	}
 
-	// 4. Init Telegram
+	// 5. Telegram Service
 	authCB := myTelegram.AuthCallbacks{
-		GetPhone: func() string {
-			b.UI.Broadcast("tg_prompt", "phone")
-			return <-b.tgPhoneChan
-		},
-		GetCode: func() string {
-			b.UI.Broadcast("tg_prompt", "code")
-			return <-b.tgCodeChan
-		},
-		GetPassword: func() string {
-			b.UI.Broadcast("tg_prompt", "password")
-			return <-b.tgPassChan
-		},
+		GetPhone: func() string { b.UI.Broadcast("tg_prompt", "phone"); return <-b.auth.PhoneChan },
+		GetCode:  func() string { b.UI.Broadcast("tg_prompt", "code"); return <-b.auth.CodeChan },
+		GetPassword: func() string { b.UI.Broadcast("tg_prompt", "password"); return <-b.auth.PassChan },
 	}
-
 	b.TG = myTelegram.NewClient(b.Config.TGAppID, b.Config.TGAppHash, authCB)
+	b.TG.MessageHandler = b.onTelegramMessage
+	b.TG.ReadyHandler = func(ctx context.Context, client *telegram.Client) error {
+		b.UI.Broadcast("tg_auth_success", "connected")
+		return nil
+	}
+	b.Supervisor.Add("Telegram", b.TG)
 
-	// 5. Safety Persistence
+	// 6. Janitor & Workers
+	b.Supervisor.Add("Janitor", &Janitor{Bridge: b})
+	b.Supervisor.Add("EventConsumer", &EventConsumer{Bridge: b})
+
 	b.Safety.UpdateConfig(b.Cfg.GetSafety())
 	b.Safety.Load()
-	b.logInfo("Safety State & Config Loaded.")
-
-	// Periodic Save
-	go func() {
-		ticker := time.NewTicker(1 * time.Minute)
-		defer ticker.Stop()
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-ticker.C:
-				b.Safety.Save()
-			}
-		}
-	}()
-
-	// 6. Start Janitor (Clean >24h old files every 1h)
-	b.startJanitor(ctx, 1*time.Hour, 24*time.Hour)
-
-	// Start Telegram
-	if err := b.TG.Start(ctx, b.onTelegramMessage, nil); err != nil {
-		return fmt.Errorf("telegram start error: %w", err)
-	}
-
-	return nil
+	
+	return b.Supervisor.Start(b.ctx)
 }
 
 func (b *Bridge) Stop() {
-	if b.cancel != nil {
-		b.cancel()
+	b.Supervisor.Stop()
+	if b.Safety != nil { b.Safety.Save() }
+}
+
+func (b *Bridge) resolveChannelName(channelID int64) string {
+	if name, ok := b.channelNames.Load(channelID); ok {
+		return name.(string)
 	}
-	for alias, client := range b.WAMap {
-		client.Disconnect()
-		b.logInfo("Disconnected WA: %s", alias)
+	return fmt.Sprintf("ID:%d", channelID)
+}
+
+func (b *Bridge) migrateLegacyRules() {
+	dbRoutes, _ := b.Store.DB.GetRoutes()
+	_, cfgRoutes := b.Cfg.Get()
+	if len(dbRoutes) == 0 && len(cfgRoutes) > 0 {
+		b.Bus.Log("Migrating rules from config.json to SQLite...")
+		_ = b.Store.SaveRules(cfgRoutes)
+		b.Cfg.Update(b.Cfg.Enabled, nil, b.Cfg.GeminiAPIKey, b.Cfg.AIModel, b.Cfg.AIEnabled)
+		_ = b.Cfg.Save()
 	}
-	if b.Safety != nil {
-		b.Safety.Save()
+}
+
+// Internal Services for Supervisor
+type Janitor struct { Bridge *Bridge }
+func (j *Janitor) Start(ctx context.Context) error { go j.Bridge.startJanitor(ctx, 1*time.Hour, 24*time.Hour); return nil }
+func (j *Janitor) Stop() {}
+
+type EventConsumer struct { Bridge *Bridge }
+func (e *EventConsumer) Start(ctx context.Context) error { go e.Bridge.consumeEvents(ctx); return nil }
+func (e *EventConsumer) Stop() {}
+
+func (b *Bridge) consumeEvents(ctx context.Context) {
+	for {
+		select {
+		case <-ctx.Done(): return
+		case evt := <-b.Bus.Events():
+			if evt.Type == "log" { fmt.Printf("[%s] %v\n", evt.Timestamp, evt.Payload) }
+			if b.UI != nil { b.UI.Broadcast(evt.Type, evt.Payload) }
+		}
 	}
+}
+
+func (b *Bridge) startJanitor(ctx context.Context, interval, maxAge time.Duration) {
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done(): return
+		case <-ticker.C:
+			files, _ := os.ReadDir("tmp")
+			for _, f := range files {
+				info, err := f.Info()
+				if err == nil && time.Since(info.ModTime()) > maxAge {
+					_ = os.Remove(fmt.Sprintf("tmp/%s", f.Name()))
+				}
+			}
+		}
+	}
+}
+
+// LogoutWA handles the runtime session reset for a specific WhatsApp account.
+func (b *Bridge) LogoutWA(alias string) error {
+	b.mu.Lock()
+	client, ok := b.WAMap[alias]
+	b.mu.Unlock()
+
+	if !ok {
+		return fmt.Errorf("whatsapp client %s not found", alias)
+	}
+
+	b.logInfo("Logging out WhatsApp account: %s", alias)
+	
+	// 1. Disconnect current client
+	client.Stop()
+
+	// 2. Clear database tables
+	if err := b.Store.DB.ClearWhatsAppSession(); err != nil {
+		return fmt.Errorf("failed to clear session in DB: %w", err)
+	}
+
+	// 3. Re-create the client to ensure fresh state
+	_, _, accounts := b.Cfg.GetMulti()
+	var dbFile string
+	for _, acc := range accounts {
+		if acc.Alias == alias {
+			dbFile = acc.DBFile
+			break
+		}
+	}
+	if dbFile == "" && alias == "default" {
+		dbFile = b.Config.WADatabase
+	}
+
+	newClient, err := whatsapp.NewClient(dbFile, func(code string) {
+		b.UI.Broadcast("qr", code)
+	})
+	if err != nil {
+		return err
+	}
+	newClient.LoginCallback = func() {
+		b.UI.Broadcast("wa_auth_success", alias)
+	}
+
+	b.mu.Lock()
+	b.WAMap[alias] = newClient
+	b.mu.Unlock()
+
+	// 4. Start the new client (this will trigger QR scan)
+	return newClient.Start(b.ctx)
 }

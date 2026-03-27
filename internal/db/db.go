@@ -18,7 +18,9 @@ type Database struct {
 }
 
 func Connect(path string) (*Database, error) {
-	db, err := sql.Open("sqlite", path)
+	// Enable WAL mode and Busy Timeout for concurrency
+	dsn := "file:" + path + "?_pragma=foreign_keys(1)&_busy_timeout=5000&_journal_mode=WAL"
+	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, err
 	}
@@ -59,6 +61,13 @@ func Connect(path string) (*Database, error) {
 	}
 
 	return &Database{conn: db}, nil
+}
+
+func (d *Database) Close() error {
+	if d.conn != nil {
+		return d.conn.Close()
+	}
+	return nil
 }
 
 func (d *Database) GetRoutes() ([]map[string]interface{}, error) {
@@ -205,4 +214,29 @@ func (d *Database) SearchHistory(q string) ([]HistoryItem, error) {
 		items = append(items, item)
 	}
 	return items, nil
+}
+
+// ClearWhatsAppSession drops all tables starting with whatsmeow_ to reset the session state.
+func (d *Database) ClearWhatsAppSession() error {
+	rows, err := d.conn.Query("SELECT name FROM sqlite_master WHERE type='table' AND name LIKE 'whatsmeow_%'")
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+
+	var tables []string
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return err
+		}
+		tables = append(tables, name)
+	}
+
+	for _, table := range tables {
+		if _, err := d.conn.Exec("DROP TABLE " + table); err != nil {
+			return err
+		}
+	}
+	return nil
 }
